@@ -10,8 +10,10 @@
 //   PUT  /gpio/2?value=1  同义写法
 //   GET  /reset           重启（配合配置页）
 //
-// 可控 GPIO：0,2,4,5,12,13,14,16（6-11 接 flash，动了会崩）。
-// 注意 0/2 是 boot strapping 引脚：上电瞬间须为高（GPIO0 低会进烧录模式），
+// 可控 GPIO：0,4,5,12,13,14,16（6-11 接 flash，动了会崩；2 为状态 LED 保留）。
+// 状态指示（板载 LED，GPIO2，低电平点亮）：
+//   快闪（5Hz）＝正在连接 WiFi；常亮＝STA 已连接；慢闪（1Hz）＝AP 配置模式。
+// 注意 0 是 boot strapping 引脚：上电瞬间须为高（GPIO0 低会进烧录模式），
 // 做输出时高电平安全，若需上电默认低电平，优先选 4/5/12/13/14/16。
 
 #include <ESP8266WiFi.h>
@@ -22,8 +24,17 @@
 static const char AP_SSID[] = "gpio-esp";
 static const char HOSTNAME[] = "gpio"; // mDNS: http://gpio.local
 
-static const int GPIOS[] = {0, 2, 4, 5, 12, 13, 14, 16};
+static const int GPIOS[] = {0, 4, 5, 12, 13, 14, 16};
 #define NGPIO (sizeof(GPIOS) / sizeof(GPIOS[0]))
+
+// 状态 LED：NodeMCU 板载蓝灯接 GPIO2（低电平点亮）。不同板子若接在
+// GPIO16（D0）改这里即可。
+#define LED_PIN 2
+#define LED_ON LOW
+#define LED_OFF HIGH
+// 闪烁节奏（毫秒）
+#define LED_FAST_PERIOD 200 // 连接中：快闪 5Hz
+#define LED_SLOW_PERIOD 1000 // AP 配置模式：慢闪 1Hz
 
 // EEPROM 布局：magic(1) + ssid(33) + pass(65)，共 99 字节
 #define EE_MAGIC 0xA5
@@ -77,6 +88,29 @@ bool validGpio(int n) {
 void allOutput() {
   for (size_t i = 0; i < NGPIO; i++) {
     pinMode(GPIOS[i], OUTPUT);
+  }
+  pinMode(LED_PIN, OUTPUT);
+  digitalWrite(LED_PIN, LED_OFF);
+}
+
+// updateLed 状态灯：快闪＝连接中，常亮＝STA 已连接，慢闪＝AP 配置模式。
+// 非阻塞，在 loop 中驱动；STA 模式下掉线会自动回到快闪。
+void updateLed() {
+  static unsigned long lastToggle = 0;
+  static bool on = false;
+  unsigned long now = millis();
+
+  bool solidOn = (!apMode && WiFi.status() == WL_CONNECTED);
+  unsigned long period = apMode ? LED_SLOW_PERIOD : LED_FAST_PERIOD;
+
+  if (solidOn) {
+    digitalWrite(LED_PIN, LED_ON);
+    return;
+  }
+  if (now - lastToggle >= period / 2) {
+    lastToggle = now;
+    on = !on;
+    digitalWrite(LED_PIN, on ? LED_ON : LED_OFF);
   }
 }
 
@@ -163,7 +197,7 @@ void handleGpio() {
     }
     int n = path.substring(v1 + 1).toInt();
     if (!validGpio(n)) {
-      sendErr(404, "GPIO 不可用（可用：0,2,4,5,12,13,14,16）");
+      sendErr(404, "GPIO 不可用（可用：0,4,5,12,13,14,16；2 为状态 LED 保留）");
       return;
     }
     if (server.method() == HTTP_GET) {
@@ -193,7 +227,7 @@ void handleGpio() {
   int n = path.substring(v1 + 1, v2).toInt();
   int val = path.substring(v2 + 1).toInt();
   if (!validGpio(n)) {
-    sendErr(404, "GPIO 不可用（可用：0,2,4,5,12,13,14,16）");
+    sendErr(404, "GPIO 不可用（可用：0,4,5,12,13,14,16；2 为状态 LED 保留）");
     return;
   }
   if (val != 0 && val != 1) {
@@ -252,6 +286,7 @@ void setup() {
 
 void loop() {
   server.handleClient();
+  updateLed();
   if (!apMode) {
     MDNS.update();
   }
