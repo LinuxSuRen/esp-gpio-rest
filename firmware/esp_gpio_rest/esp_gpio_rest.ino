@@ -106,7 +106,7 @@ void handleRoot() {
   String out = "[";
   for (size_t i = 0; i < NGPIO; i++) {
     if (i) out += ",";
-    out += String("{\"gpio\":") + GPIOS[i] + ",\"value\":" + digitalRead(GPIOS[i]);
+    out += String("{\"gpio\":") + GPIOS[i] + ",\"value\":" + digitalRead(GPIOS[i]) + "}";
   }
   out += "]";
   sendJson(200, out);
