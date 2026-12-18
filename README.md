@@ -62,3 +62,12 @@ curl -X PUT http://gpio.local/gpio/4/0
 
 - 刷本固件会覆盖 ESP-12E 上的原厂 AT 固件（变回 AT 需重刷 Espressif 官方固件）
 - 服务器为单线程同步处理，适合低频控制指令，不适合高并发轮询
+
+## 附：Arduino 电机控制
+
+`arduino/motor_serial/` 是一个独立的 Arduino Uno 固件，用串口命令行控制
+L298N 驱动的 180 直流电机（正反转、PWM 调速、刹车、自检）。与上面的 ESP8266
+REST 固件互不依赖，适合先用它验证电机与驱动板本身是否正常。
+
+接线、串口命令表、以及 L298N 那个容易踩的 5V 跳帽坑，见
+[arduino/motor_serial/README.md](arduino/motor_serial/README.md)。
